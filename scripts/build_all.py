@@ -182,7 +182,10 @@ def build_weeklyData(f_all_team, cols):
     byWeek, weeks = {}, []
     for wk in order.index:
         sub = grp.get_group(wk)
-        dr = f"{sub['dt'].min().strftime('%m.%d')}~{sub['dt'].max().strftime('%m.%d')}"
+        # 주차 기간은 방송 유무와 무관하게 달력 주(월~일)로 표기 — 첫날/마지막날 가전팀 방송이 없어도 기간이 줄지 않게
+        _st = sub['dt'].min() - pd.Timedelta(days=sub['dt'].min().weekday())
+        _en = sub['dt'].max() + pd.Timedelta(days=6 - sub['dt'].max().weekday())
+        dr = f"{_st.strftime('%m.%d')}~{_en.strftime('%m.%d')}"
         w, s, mg = sub[cols['WMIN']].sum(), sub[cols['SALES']].sum(), sub[cols['MARGIN']].sum()
         total = {"weight": round(w,1), "sales": round(s/1e8,3), "margin": round(mg/1e8,3),
                  "perMin": pm(s,w), "perMargin": pm(mg,w)}
