@@ -356,7 +356,7 @@
   </div>
   <div class="header-right">
     <span class="tag vat">VAT INCLUDED</span>
-    <span class="tag">1~11월(~11/29)</span>
+    <span class="tag">1~12월(~12/6)</span>
   </div>
 </div>
 <!-- KPI 섹션 -->
@@ -462,7 +462,10 @@
       curM+'월은 '+curM+'/'+cp.daysElapsed+'까지 '+fmt(usedW)+'분 사용(비중 '+pace.toFixed(1)+'%)';
     document.getElementById('sim-eff-note').textContent = eM.join('·')+'월 실현 한계이익 ÷ 가중분 = '+baseEff.toFixed(1)+'만/분';
 
-    var futLabel = futM.length>1 ? futM[0]+'~12월' : futM[0]+'월';
+    // 마지막 달(12월)에는 남은 달이 없으므로 '12월 전체 필요 비중'으로 표기
+    var futLabel = futM.length>1 ? futM[0]+'~12월' : futM.length ? futM[0]+'월' : curM+'월 전체';
+    var periodLabel = curM<12 ? curM+'~12월' : '12월';
+    var avgM = futM.length ? futM : [curM];
     var evenShare = (need0*1e4/baseEff - gapW)/(curTotal+futTotal)*100;   // 진행월~12월 같은 비중
     var presets = [[evenShare,'균등 배분'],[pace,'현재 속도'],[actShare(curM-1),(curM-1)+'월 수준'],[15,'15%'],[planShare(curM),'경영계획']];
     var cur = document.getElementById('sim-cur'), curN = document.getElementById('sim-cur-num'), eff = document.getElementById('sim-eff');
@@ -480,7 +483,7 @@
     var chart = null;
     function req(e, curShare){
       var needMin = need0*1e4/e - gapW, curMin = curTotal*curShare/100;
-      return {needMin:needMin, curMin:curMin, futShare:(needMin-curMin)/futTotal*100};
+      return {needMin:needMin, curMin:curMin, futShare: futTotal ? (needMin-curMin)/futTotal*100 : needMin/curTotal*100};
     }
     function run(){
       drawPresets();
@@ -490,12 +493,12 @@
       var r = req(e, s), restMin = r.curMin - usedW, restDays = (new Date(2026,curM,0).getDate()) - cp.daysElapsed;
       var restShare = restDays>0 ? restMin/(restDays*1440)*100 : 0;
       var fs = r.futShare, ok = fs <= 100;
-      var lyAvg = futM.reduce(function(a,m){return a+LY_SHARE[m];},0)/futM.length;
-      var plAvg = futM.reduce(function(a,m){return a+planShare(m);},0)/futM.length;
+      var lyAvg = avgM.reduce(function(a,m){return a+LY_SHARE[m];},0)/avgM.length;
+      var plAvg = avgM.reduce(function(a,m){return a+planShare(m);},0)/avgM.length;
       var col = fs <= plAvg ? '#0A8558' : fs <= lyAvg ? '#C97A10' : '#D63A52';
       document.getElementById('sim-cards').innerHTML =
-        '<div class="sim-card"><div class="l">남은 한계이익 목표</div><div class="v">'+r1(needE)+'억</div><div class="s">월 '+r1(needE/(futM.length+1))+'억 · '+curM+'~12월</div></div>'+
-        '<div class="sim-card"><div class="l">'+curM+'~12월 필요 편성</div><div class="v">'+fmt(r.needMin)+'분</div><div class="s">기간 평균 비중 '+(r.needMin/(curTotal+futTotal)*100).toFixed(1)+'%</div></div>'+
+        '<div class="sim-card"><div class="l">남은 한계이익 목표</div><div class="v">'+r1(needE)+'억</div><div class="s">월 '+r1(needE/(futM.length+1))+'억 · '+periodLabel+'</div></div>'+
+        '<div class="sim-card"><div class="l">'+periodLabel+' 필요 편성</div><div class="v">'+fmt(r.needMin)+'분</div><div class="s">기간 평균 비중 '+(r.needMin/(curTotal+futTotal)*100).toFixed(1)+'%</div></div>'+
         '<div class="sim-card" style="border-color:'+col+'55;"><div class="l">'+futLabel+' 필요 비중'+(futM.length>1?' (월)':'')+'</div><div class="v" style="color:'+col+';">'+fs.toFixed(1)+'%</div><div class="s">경영계획 '+plAvg.toFixed(1)+'% · 작년 '+lyAvg.toFixed(1)+'%</div></div>'+
         '<div class="sim-card"><div class="l">'+curM+'월 남은 '+restDays+'일 필요 비중</div><div class="v">'+(restMin<0?'—':restShare.toFixed(1)+'%')+'</div><div class="s">'+(restMin<0?'이미 '+fmt(-restMin)+'분 초과 사용':fmt(restMin)+'분 (현재 속도 '+pace.toFixed(1)+'%)')+'</div></div>';
       var rows = [[curM, s, r.curMin]].concat(futM.map(function(m){ return [m, fs, WT[m].company*fs/100]; }));
@@ -530,7 +533,7 @@
     document.getElementById('sim-eff-reset').onclick = function(){ eff.value = baseEff.toFixed(1); run(); };
     document.getElementById('sim-foot').innerHTML =
       '※ 편성비중 = 가전팀 가중분 ÷ 전사 방송시간(일수×1,440분) · 남은 목표 = 26년 경영계획 연간 한계이익 − 실현실적(배송완료 확정), 시트 원값(백만원) 기준 · 현재 효율 = 실현 실적 시트의 한계이익 ÷ 가중분 · '+
-      '효율은 편성을 늘려도 동일하다고 가정(편성 확대 시 효율이 낮아질 수 있음) · '+futLabel+(futM.length>1?'은 같은 비중으로 균등 배분':'은 남은 필요분 전부 배정')+' · 진행월 실적은 PGM 가중분, 실현실적 미반영 마감월은 PGM 가중분 × 현재 효율로 추정 · 작년 비중은 2025 관리손익 기준';
+      '효율은 편성을 늘려도 동일하다고 가정(편성 확대 시 효율이 낮아질 수 있음) · '+(futM.length>1 ? futLabel+'은 같은 비중으로 균등 배분' : futM.length ? futLabel+'은 남은 필요분 전부 배정' : '12월 전체 필요 비중은 남은 목표를 12월 한 달로 채울 때 기준')+' · 진행월 실적은 PGM 가중분, 실현실적 미반영 마감월은 PGM 가중분 × 현재 효율로 추정 · 작년 비중은 2025 관리손익 기준';
     run();
   }).catch(function(e){ console.error('sim error', e); });
 })();
@@ -538,7 +541,7 @@
 
 <!-- 협력사 편성 집중도 -->
 <div class="section">
-  <div class="section-title">협력사 편성 집중도 — 1~11월(~11/29) 누적 · 가중분 기준</div>
+  <div class="section-title">협력사 편성 집중도 — 1~12월(~12/6) 누적 · 가중분 기준</div>
   <div id="vc-summary" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;"></div>
   <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:14px;">
     <div class="chart-wrap">
@@ -567,7 +570,7 @@
 
 <!-- 신상품 운영 3회 이상 비중 -->
 <div class="section">
-  <div class="section-title">신상품 운영 3회 이상 비중(정착률) — 1~11월(~11/29) 런칭 기준</div>
+  <div class="section-title">신상품 운영 3회 이상 비중(정착률) — 1~12월(~12/6) 런칭 기준</div>
   <div id="ss-rule" style="font-size:10px;color:var(--text3);font-family:'IBM Plex Mono',monospace;margin:-6px 0 12px;"></div>
   <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:14px;">
     <div class="chart-wrap" id="ss-gauge"></div>
@@ -745,21 +748,21 @@
   <div id="weeklyCompareBody"><div style="color:var(--text3);font-size:12px;padding:12px 0;">주간 비교 데이터 로딩 중...</div></div>
   <div class="insight-grid" id="weeklyCompareInsights">
     <div class="insight good">
-      <div class="insight-title">✓ 개선된 점 (11월4주차 · 11/23~11/29, 직전주=11월3주차)</div>
+      <div class="insight-title">✓ 개선된 점 (11월5주차 · 11/30~12/6, 직전주=11월4주차)</div>
       <ul class="insight-body">
-        <li>효율 2주 연속 개선 — 분당취급고 136.0→144.4만(+6.2%), 분당한계이익 46.3→48.2만(+4.1%)</li>
-        <li>생활가전 분당취급고 136.6→158.4만(+16.0%), 분당한계이익 47.6→50.3만 — 편성 -15.2%에도 취급고는 10.46→10.30억(-1.6%)으로 유지</li>
-        <li>대형가전 1주 휴방 후 방송 재개(19분 · 0.19억)</li>
+        <li>편성 944→1,556분(+64.8%)으로 대폭 확대 — 취급고 13.63→22.21억(+62.9%), 한계이익 4.55→7.03억(+54.7%)으로 10월1주차(22.60억) 이후 8주 만에 최대</li>
+        <li>분당취급고 142.7만(-1.2%)으로 편성을 크게 늘리고도 효율 유지</li>
+        <li>주방가전 3주 연속 하락 끝에 반등 — 분당취급고 96.6→145.3만(+50.4%), 편성 2배(170→342분)에 취급고 1.65→4.98억(+202.3%)</li>
+        <li>12월 1~6일 편성비중 16.0%(1,381분)로 목표 달성 필요 수준(12월 전체 12.5%) 웃돎 · 마영호 매니저 복귀 후 12/2 첫 방송(휴롬)</li>
       </ul>
     </div>
     <div class="insight bad">
-      <div class="insight-title">✗ 부족한 점 / 주의 (11월4주차 · 11/23~11/29)</div>
+      <div class="insight-title">✗ 부족한 점 / 주의 (11월5주차 · 11/30~12/6)</div>
       <ul class="insight-body">
-        <li>편성 1,161→944분(-18.7%)으로 축소(11/23 가전팀 방송 0건) — 취급고 15.78→13.63억(-13.6%), 한계이익 5.37→4.55억(-15.3%)</li>
-        <li>주방가전 분당취급고 3주 연속 하락(130.1→123.9→96.6만, 이번 주 -22.0%) — 취급고 3.09→1.65억(-46.8%)</li>
-        <li>주방용품 분당취급고 149.0→135.6만(-9.0%), 분당한계이익 48.9→46.8만으로 하락</li>
-        <li>생활가전 비중 69%(650분)로 쏠림 심화</li>
-        <li>11월 1~29일 편성비중 11.9%(4,981분) — 이 속도로 11월을 마치면 12월에 12.5% 편성 필요(경영계획 9.9%대로면 연말 한계이익 318.7억, 목표 대비 4.9억 부족 · 개요 상단 시뮬레이션 참고)</li>
+        <li>분당한계이익 48.2→45.2만(-6.2%) — 편성 확대 구간에서 이익 효율은 하락</li>
+        <li>생활가전 분당취급고 158.4→143.6만(-9.3%), 분당한계이익 50.3→45.1만(-10.3%)으로 직전주 고효율 되돌림</li>
+        <li>대형가전 분당취급고 75.2만으로 카테고리 최저(26분 · 0.19억)</li>
+        <li>11월 최종 편성비중 11.9%(5,157분) — 남은 한계이익 목표 22.7억은 12월 한 달 12.5%로 달성 가능, 남은 25일은 11.7% 이상 유지 필요(개요 상단 시뮬레이션 참고)</li>
       </ul>
     </div>
   </div>
@@ -767,7 +770,7 @@
 
 <div class="divider"></div>  <!-- 신상품 & 재촬영 실적 -->
   <div class="section">
-    <div class="section-title">신상품 · 재촬영 실적 (2026년 1~11월(~11/29) 누적 · VAT포함)</div>
+    <div class="section-title">신상품 · 재촬영 실적 (2026년 1~12월(~12/6) 누적 · VAT포함)</div>
 
     <!-- 요약 카드 3개 -->
     <div id="shin-summary-cards" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px;"></div>
@@ -888,7 +891,7 @@
           html: '<div class="kpi-name">' + label + '</div>' +
             '<div class="kpi-row"><div class="kpi-actual">' + k1(actual) + '억</div><div class="kpi-pct">' + pct.toFixed(1) + '%</div></div>' +
             '<div class="prog-track"><div class="prog-fill" style="width:' + Math.min(pct,100).toFixed(1) + '%"></div></div>' +
-            '<div class="kpi-target" style="margin-bottom:10px;">' + periodLabel + ' 계획 ' + k1(periodTarget) + '억 · 연간계획 ' + (targetVal % 1 ? k1(targetVal) : targetVal.toLocaleString()) + '억 · 연말 추정 ' + (dAbs < 10 ? yearEnd.toFixed(1) : yearEnd.toFixed(0)) + '억(목표 편성비중 반영) · ' + diffLabel + '</div>' +
+            '<div class="kpi-target" style="margin-bottom:10px;">' + periodLabel + ' 계획 ' + k1(periodTarget) + '억 · 연간계획 ' + (targetVal % 1 ? k1(targetVal) : targetVal.toLocaleString()) + '억 · 연말 추정 ' + (dAbs < 10 ? yearEnd.toFixed(1) : yearEnd.toFixed(0)) + '억(' + (futureStart <= 12 ? '목표 편성비중 반영' : curM + '월 현재 속도 유지 가정') + ') · ' + diffLabel + '</div>' +
             '<div class="need-row"><span class="need-label">월 필요 ' + label.replace(' (VAT포함)','').replace(' (V-)','') + '</span>' +
             '<span class="need-val">' + k1(needMonthly) + '억 <span style="color:#8A97B0;font-size:10px;">/ 현재 월평균 ' + k1(avgMonthly) + '억</span></span></div>',
           needMonthly: needMonthly
