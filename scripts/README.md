@@ -96,3 +96,25 @@
 ## 파일 구성
 - `build_all.py` — 5개 JSON 전체 생성 (핵심 로직)
 - `deploy.py` — GitHub Contents API 업로드 헬퍼
+
+## 연도 전환 (2026 → 2027, 이후 매년 동일)
+
+화면 왼쪽 위 **연도 버튼**(`assets/year.js` + `years.json`)으로 연도를 오갑니다.
+- 사이트 루트 = 진행 중인 연도, `archive/<연도>/` = 마감된 연도의 확정본(읽기 전용, 상단에 보관본 안내 띠)
+- 진행 연도 화면에는 전년 보관본이 있으면 자동으로 **전년 비교**가 붙습니다
+  (개요 월별 차트의 전년 취급고 선, 월별 실적 페이지의 '전년 동월 비교' 표)
+
+전환 순서(새해 첫 주):
+1. 마감 연도 마지막 주 반영: `python3 build_all.py --today <연도>-12-31 --year <연도>` → 평소처럼 배포
+2. `python3 scripts/rollover_year.py --close 2026 --open 2027` (먼저 `--dry-run` 으로 확인)
+   - 루트 페이지·data → `archive/2026/` 보관, `years.json` 갱신, 루트 연도 표기 변경
+   - 전년 월별 편성비중(`lyShare`)·전년 말 효율(`lyEff`)을 `data/dashboard-data.json` 에 기록
+3. 새 연도 목표 입력: `kpiTarget`, `planMonthData`, `weightTargets`(새 경영계획 시트 → plan.csv)
+4. 첫 주 빌드: `python3 build_all.py --today 2027-01-03 --year 2027`
+5. 마감 연도 12월 실현실적이 나중에 나오면 `archive/2026/data/dashboard-data.json` 의 `realizedMonthData` 에만 추가
+
+연도 관련 메모
+- `build_all.py --year` 생략 시 `--today` 의 연도로 집계. 주간 비교는 해당 연도 + 1/1이 걸친 첫 주만 사용하고,
+  같은 주차 라벨(예: '12월5주차')이 겹치면 오래된 주에 'YY년 ' 접두를 붙여 구분
+- 경쟁사 시트의 SSG 전년 12월말 오기재 행(YYYYMM=전년12, 날짜=올해 12월)은 자동 제외
+- 편성 운영맵 공휴일 목록(`HOLIDAYS`, appliance-heatmap)은 매년 초 다음 해 공휴일 추가

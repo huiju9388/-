@@ -389,6 +389,15 @@
     <div id="month-detail"></div>
   </div>
 </div>
+<!-- 전년 동월 비교 (전년도 보관본이 있을 때만 표시) -->
+<div class="section" id="yoy-section" style="display:none;">
+  <div class="section-title" id="yoy-title">전년 동월 비교</div>
+  <table class="diff-table">
+    <thead><tr><th>월</th><th>가중분</th><th>취급고 (VAT포함)</th><th>분당취급고</th><th>한계이익</th><th>분당한계이익</th></tr></thead>
+    <tbody id="yoy-body"></tbody>
+  </table>
+  <div style="font-size:10px;color:var(--text3);margin-top:8px;" id="yoy-note"></div>
+</div>
 <div class="divider"></div><div class="footer">SK스토아 가전팀 · 구글시트 PGM 실적 기준 · VAT포함 · 월 컬럼 기준 집계</div>
 </div><!-- /main-wrap --><script>
 var MONTH_CLOSED = false;  // 해당 월 마감 여부(월말 데이터 반영 시 true)
@@ -465,6 +474,43 @@ function renderYtdTable(){
     '<td class="mono" style="color:#0E9E6A;font-weight:700;">' + ytdPerMar.toFixed(1) + '만</td>' +
     '<td class="mono" style="color:#2563EB;font-weight:700;">' + ytdSales.toFixed(1) + '억</td></tr>';
   document.getElementById('ytd-table-body').innerHTML = rows;
+  renderYoY();
+}
+
+// ===== 전년 동월 비교 — 전년도 data(보관본)를 읽어 같은 PGM 기준으로 비교 =====
+function renderYoY(){
+  var go = function(ctx){
+    if(!ctx || !ctx.prevDataPath) return;              // 전년 보관본이 없으면 표시 안 함
+    fetch(ctx.prevDataPath + 'dashboard-data.json', {cache:'no-store'}).then(function(r){ return r.json(); }).then(function(pd){
+      var P = pd.monthData || {};
+      var n = function(v){ return parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,'')) || 0; };
+      var pct = function(a,b){ if(!b) return '<span style="color:#8A97B0;">-</span>'; var x=(a/b-1)*100; return '<span style="color:'+(x>=0?'#0A8558':'#D63A52')+';font-weight:600;">'+(x>=0?'▲':'▼')+Math.abs(x).toFixed(1)+'%</span>'; };
+      var months = Object.keys(monthData).map(Number).sort(function(a,b){return a-b;});
+      var lastM = months[months.length-1], rows = '', acc = {w:0,s:0,m:0,pw:0,ps:0,pm:0};
+      months.forEach(function(m){
+        var c = monthData[m].total, p = P[m] && P[m].total; if(!p) return;
+        var live = (m === lastM && !MONTH_CLOSED);         // 진행중월은 금액 비교 대신 효율(분당)만
+        var cw=n(c.weight), cs=n(c.sales), cm=n(c.margin), pw=n(p.weight), ps=n(p.sales), pmg=n(p.margin);
+        if(!live){ acc.w+=cw; acc.s+=cs; acc.m+=cm; acc.pw+=pw; acc.ps+=ps; acc.pm+=pmg; }
+        var cell = function(cur, prev, unit, d){ return '<td class="mono">'+cur.toFixed(d)+unit+' <span style="color:#8A97B0;font-size:10px;">/ '+prev.toFixed(d)+unit+'</span> '+pct(cur,prev)+'</td>'; };
+        rows += '<tr><td>'+m+'월'+(live?' <span style="font-size:9px;color:#C97A10;">(진행중)</span>':'')+'</td>'+
+          (live ? '<td class="mono" style="color:#8A97B0;">진행중</td><td class="mono" style="color:#8A97B0;">진행중</td>' : cell(cw,pw,'분',0)+cell(cs,ps,'억',1))+
+          cell(cs/cw*1e4, ps/pw*1e4, '만', 1)+
+          (live ? '<td class="mono" style="color:#8A97B0;">진행중</td>' : cell(cm,pmg,'억',1))+
+          cell(cm/cw*1e4, pmg/pw*1e4, '만', 1)+'</tr>';
+      });
+      if(acc.pw) rows += '<tr style="border-top:1px solid rgba(99,120,160,0.3);font-weight:700;"><td>마감월 합계</td>'+
+        '<td class="mono">'+Math.round(acc.w).toLocaleString()+'분 '+pct(acc.w,acc.pw)+'</td><td class="mono">'+acc.s.toFixed(1)+'억 '+pct(acc.s,acc.ps)+'</td>'+
+        '<td class="mono">'+(acc.s/acc.w*1e4).toFixed(1)+'만 '+pct(acc.s/acc.w,acc.ps/acc.pw)+'</td><td class="mono">'+acc.m.toFixed(1)+'억 '+pct(acc.m,acc.pm)+'</td>'+
+        '<td class="mono">'+(acc.m/acc.w*1e4).toFixed(1)+'만 '+pct(acc.m/acc.w,acc.pm/acc.pw)+'</td></tr>';
+      if(!rows) return;
+      document.getElementById('yoy-body').innerHTML = rows;
+      document.getElementById('yoy-title').textContent = '전년 동월 비교 — ' + ctx.year + '년 vs ' + ctx.prevYear + '년 (VAT포함 · PGM 실적 기준)';
+      document.getElementById('yoy-note').textContent = '※ 각 칸: 올해 / 전년 · 증감률. 진행중월은 일수가 달라 금액 대신 분당 효율만 비교합니다.';
+      document.getElementById('yoy-section').style.display = '';
+    }).catch(function(e){ console.warn('전년 데이터 없음', e); });
+  };
+  if(window.YEAR_READY) window.YEAR_READY.then(go); else document.addEventListener('yearready', function(e){ go(e.detail); });
 }
 </script>
 <script>
@@ -492,6 +538,7 @@ function showMonth(key) {
   document.getElementById('month-detail').innerHTML = html;
 }
 </script>
+<script src="assets/year.js" data-year="2026"></script>
 </body>
 </html>
 

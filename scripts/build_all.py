@@ -177,11 +177,19 @@ def build_monthData(f, cols):
 
 def build_weeklyData(f_all_team, cols):
     """f_all_team: 가전팀 전체(연도 필터 없이, 주차 라벨 연속성을 위해 전년도 말 포함)"""
-    grp = f_all_team.groupby(cols['WK'])
+    # 같은 주차 라벨(예: '12월5주차')이 해마다 반복되므로, 라벨 + 실제 주 시작(월요일)로 묶는다.
+    # 라벨이 겹치면 먼저 나온(오래된) 주에 'YY년 ' 접두를 붙여 구분한다.
+    _f = f_all_team.copy()
+    _f['_mon'] = _f['dt'] - pd.to_timedelta(_f['dt'].dt.weekday, unit='D')
+    grp = _f.groupby([cols['WK'], '_mon'])
     order = grp['dt'].min().sort_values()
+    _labels = [k[0] for k in order.index]
     byWeek, weeks = {}, []
-    for wk in order.index:
-        sub = grp.get_group(wk)
+    for gk in order.index:
+        sub = grp.get_group(gk)
+        wk = gk[0]
+        if _labels.count(wk) > 1 and gk != [k for k in order.index if k[0] == wk][-1]:
+            wk = f"{sub['dt'].min().strftime('%y')}년 {wk}"
         # 주차 기간은 방송 유무와 무관하게 달력 주(월~일)로 표기 — 첫날/마지막날 가전팀 방송이 없어도 기간이 줄지 않게
         _st = sub['dt'].min() - pd.Timedelta(days=sub['dt'].min().weekday())
         _en = sub['dt'].max() + pd.Timedelta(days=6 - sub['dt'].max().weekday())
@@ -614,7 +622,7 @@ def build_competitor(f_all3, cols, kt, ssg):
            "productList": productList, "meta": meta}
 
 
-def build_corevendor(team_all, cols, kt_raw, ssg_raw, today):
+def build_corevendor(team_all, cols, kt_raw, ssg_raw, today, year=2026):
     """핵심 협력사(마이하우스/코지마/히트락) 자사 vs 지정 경쟁사 월별 비교.
     벤더명↔판매 브랜드명 불일치 케이스(예: 에코센스=히트락)를 놓치지 않도록
     브랜드/정제상품명/상품명 3개 컬럼에서 alias를 OR 검색한다."""
@@ -661,7 +669,7 @@ def build_corevendor(team_all, cols, kt_raw, ssg_raw, today):
         vendors_out.append({
             "id": vd['id'], "name": vd['name'], "subLabel": vd['subLabel'],
             "aliases": vd['aliases'], "compareTarget": vd['compareTarget'],
-            "months": [f"2026-{int(m):02d}" for m in months],
+            "months": [f"{year}-{int(m):02d}" for m in months],
             "monthLabels": [f"{int(m)}월" + (f"(~{today.month}/{today.day})" if (int(m) == today.month and i == len(months) - 1 and today.day < 28) else "") for i, m in enumerate(months)],
             "basisIdx": basis_idx,
             "self": self_series, "comp": comp_series,
@@ -700,8 +708,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--today', required=True, help='YYYY-MM-DD, 이번 주 데이터 마지막 날짜(일요일)')
     ap.add_argument('--outdir', default='output')
+    ap.add_argument('--year', type=int, default=None, help='집계 연도 (생략 시 --today 의 연도). 연초에 전년 12월분을 마감할 때 --year 2026 처럼 지정')
     args = ap.parse_args()
     today = pd.Timestamp(args.today)
+    YEAR = args.year or today.year
+    print(f"[연도] {YEAR}년 기준 집계")
 
     import os
     os.makedirs(args.outdir, exist_ok=True)
@@ -729,12 +740,14 @@ def main():
     if _cut:
         print(f"[cutoff] {args.today} 초과 {_cut}행 제외 (편성 예정분)")
 
-    f = team_all[team_all[cols['YEAR']] == '2026'].copy()
+    f = team_all[team_all[cols['YEAR']] == str(YEAR)].copy()
     f['MONI'] = f['MONI'].astype(int)
     f3 = f[f[cols['CAT']].isin(CATS3)].copy()  # 대형가전 제외 (경쟁사 비교용)
 
     monthData = build_monthData(f, cols)
-    weeklyData = build_weeklyData(team_all, cols)
+    # 주간 비교: 해당 연도 + 연초 경계 주(전년 말 며칠)만 사용 — 다른 해의 같은 주차 라벨과 섞이지 않게
+    _jan1 = pd.Timestamp(f'{YEAR}-01-01'); _wk_from = _jan1 - pd.Timedelta(days=_jan1.weekday())   # 1/1이 속한 주의 월요일
+    weeklyData = build_weeklyData(team_all[(team_all['dt'] >= _wk_from) & (team_all['dt'] < pd.Timestamp(f'{YEAR+1}-01-01'))], cols)
     mdData = build_mdData(f, cols)
     shinSummary, shinMonthly, shinTrendData, shin_products = build_shin(f, cols)
     MD_DATA, SHIN_DATA, REDO_DATA, NP_SUMMARY = build_newproduct(f, cols, shin_products)
@@ -747,7 +760,10 @@ def main():
         "monthData": monthData, "mdData": mdData, "shinTrendData": shinTrendData,
         "kpiTarget": cur.get('kpiTarget', {"sales": 1235, "revenue": 403, "margin": 323}),
         "shinSummary": shinSummary, "shinMonthly": shinMonthly,
-        "weightTargets": build_weight_targets(fallback=cur.get('weightTargets')),
+        "weightTargets": build_weight_targets(fallback=cur.get('weightTargets'), year=YEAR),
+        "year": YEAR,
+        "lyShare": cur.get('lyShare'),
+        "lyEff": cur.get('lyEff'),       # 전년 말 분당 한계이익(만) — 새해 실현실적 전 시뮬레이션용   # 전년 월별 편성비중(%) — rollover_year.py가 연도 전환 때 계산해 넣음
         "weeklyData": weeklyData,
         "vendorConcentration": vendorConcentration,
         "shinSettle": shinSettle,
@@ -763,7 +779,12 @@ def main():
         def prep(dfc):
             dfc = dfc.copy()
             dfc['DATE'] = pd.to_datetime(dfc['DATE'], errors='coerce')
-            dfc = dfc[dfc['DATE'] <= today]
+            dfc = dfc[(dfc['DATE'] <= today) & (dfc['DATE'].dt.year == YEAR)]
+            # SSG 시트에 전년 12월말분이 올해 날짜(예: 2026-12-29~31, YYYYMM=202512)로 잘못 기재된 행이 있어 제외.
+            # (YYYYMM은 '주차 기준 월'이라 1/1~1/4처럼 전년 12월로 붙는 정상 행도 있으므로 12월 날짜에만 적용)
+            if 'YYYYMM' in dfc.columns:
+                _ym = pd.to_numeric(dfc['YYYYMM'], errors='coerce')
+                dfc = dfc[~((_ym == (YEAR - 1) * 100 + 12) & (dfc['DATE'].dt.month == 12))]
             dfc['가중분'] = pd.to_numeric(dfc['가중분'], errors='coerce').fillna(0)
             # 2026-11 시트 개편으로 '당사브랜드'·'PGM명' 컬럼 삭제 — 있으면 사용, 없으면 '브랜드'만 사용
             dfc['brand'] = dfc['당사브랜드'].fillna(dfc['브랜드']) if '당사브랜드' in dfc.columns else dfc['브랜드']
@@ -774,7 +795,8 @@ def main():
             return dfc
         kt, ssg = prep(kt), prep(ssg)
         competitor_data = build_competitor(f3, cols, kt, ssg)
-        period_str = f"2026년 1월 ~ {today.month}월(~{today.month}/{today.day})"
+        _end = today if today.year == YEAR else pd.Timestamp(f'{YEAR}-12-31')
+        period_str = f"{YEAR}년 1월 ~ {_end.month}월(~{_end.month}/{_end.day})"
         competitor_data['meta']['period'] = period_str
         competitor_data['meta']['updated'] = today.strftime('%Y.%m.%d')
         json.dump(competitor_data, open(f'{args.outdir}/competitor-data.json','w'), ensure_ascii=False, indent=1, allow_nan=False)
@@ -785,7 +807,7 @@ def main():
         json.dump(heatmap_data, open(f'{args.outdir}/product-heatmap-data.json','w'), ensure_ascii=False, indent=1, allow_nan=False)
 
         # ---- 핵심 협력사 (마이하우스/코지마/히트락) ----
-        corevendor_data = build_corevendor(f, cols, kt, ssg, today)
+        corevendor_data = build_corevendor(f, cols, kt, ssg, today if today.year == YEAR else pd.Timestamp(f'{YEAR}-12-31'), YEAR)
         corevendor_data['meta']['period'] = period_str
         corevendor_data['meta']['updated'] = today.strftime('%Y.%m.%d')
         json.dump(corevendor_data, open(f'{args.outdir}/corevendor-data.json','w'), ensure_ascii=False, indent=1, allow_nan=False)

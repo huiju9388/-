@@ -423,12 +423,14 @@
 <script>
 (function(){
   // 작년(2025) 월별 편성비중 — 관리손익(경영기획팀 결산) 기준
-  var LY_SHARE = {1:18.9,2:16.2,3:13.3,4:11.7,5:15.4,6:14.9,7:14.6,8:16.5,9:16.5,10:15.1,11:10.9,12:10.9};
+  // 전년 월별 실제 편성비중(%). 연도 전환 시 rollover_year.py가 data의 lyShare로 넣어 줌 — 없으면 아래 25년 값 사용
+  var LY_SHARE_DEFAULT = {1:18.9,2:16.2,3:13.3,4:11.7,5:15.4,6:14.9,7:14.6,8:16.5,9:16.5,10:15.1,11:10.9,12:10.9};
   var num = function(v){ return parseFloat(String(v==null?'':v).replace(/,/g,'')) || 0; };
   var r1 = function(n){ return (Math.round(n*10+1e-9)/10).toFixed(1); };  // 부동소수 오차 없이 소수 1자리 반올림
   var fmt = function(n,d){ return n.toLocaleString(undefined,{minimumFractionDigits:d||0,maximumFractionDigits:d||0}); };
   fetch('data/dashboard-data.json').then(function(r){return r.json();}).then(function(d){
     var R = d.realizedMonthData||{}, P = d.planMonthData||{}, M = d.monthData||{}, WT = (d.weightTargets||{}).monthly||{}, cp = d.currentMonthProgress;
+    var LY_SHARE = d.lyShare || LY_SHARE_DEFAULT;
     // 진행월이 마감(경과일=월일수)되고 다음 달 진행 정보가 있으면 다음 달을 시뮬레이션 기준월로 사용
     if(cp && cp.next && cp.daysElapsed >= cp.daysInMonth) cp = cp.next;
     if(!cp || !WT[cp.month]) return;
@@ -436,14 +438,19 @@
     var rMonths = Object.keys(R).map(Number).sort(function(a,b){return a-b;});
     var target = Object.keys(P).reduce(function(a,m){return a+num(P[m].total.margin);},0);
     var realized = rMonths.reduce(function(a,m){return a+num(R[m].total.margin);},0);
+    if(!target){                                                    // 새해 초: 경영계획(월별 계획) 입력 전
+      document.getElementById('sim-basis').textContent = '연간 경영계획(월별 한계이익 계획)이 아직 입력되지 않아 시뮬레이션을 표시할 수 없습니다.';
+      return;
+    }
     var need0 = target - realized;                                  // 억 (실현실적 기준 남은 목표)
     // 현재 효율 = 최근 확정 2개월 실현 한계이익 ÷ 가중분
     var eM = rMonths.slice(-2), eS=0, eW=0;
     // 가중분은 실현 실적 시트 값(R.total.weight) 우선, 없으면 PGM 가중분
     eM.forEach(function(m){ eS += num(R[m].total.margin); eW += R[m].total.weight ? num(R[m].total.weight) : (M[m] ? num(M[m].total.weight) : 0); });
-    var baseEff = eW ? eS*1e4/eW : 40;                              // 만/분
+    var baseEff = eW ? eS*1e4/eW : (d.lyEff || 40);                 // 만/분 — 실현실적이 아직 없으면(연초) 전년 말 효율 사용
     // 실현실적 미반영 마감월(예: 10월) — PGM 실제 가중분 × 현재 효율로 기여분 반영
-    var gapM = []; for(var g=rMonths[rMonths.length-1]+1; g<curM; g++) gapM.push(g);
+    var lastR = rMonths.length ? rMonths[rMonths.length-1] : 0;
+    var gapM = []; for(var g=lastR+1; g<curM; g++) gapM.push(g);
     var gapW = gapM.reduce(function(a,m){ return a + (M[m] ? num(M[m].total.weight) : 0); }, 0);
     var need = need0 - gapW*baseEff/1e4;
     var usedW = M[curM] ? num(M[curM].total.weight) : 0;            // 진행월 사용 가중분
@@ -456,7 +463,7 @@
 
     document.getElementById('sim-cur-label').textContent = curM + '월';
     document.getElementById('sim-basis').textContent =
-      '연간 한계이익 목표 '+r1(target)+'억 − 1~'+rMonths[rMonths.length-1]+'월 실현 '+r1(realized)+'억'+
+      '연간 한계이익 목표 '+r1(target)+'억'+(lastR ? ' − 1~'+lastR+'월 실현 '+r1(realized)+'억' : ' (실현실적 입력 전 · 효율은 전년 말 기준)')+
       (gapM.length ? ' − '+gapM.join('·')+'월 추정 '+r1(gapW*baseEff/1e4)+'억('+fmt(gapW)+'분 × 현재 효율, 비중 '+gapM.map(function(m){return actShare(m).toFixed(1)+'%';}).join('·')+')' : '')+
       ' = 남은 목표 '+r1(need)+'억 · '+
       curM+'월은 '+curM+'/'+cp.daysElapsed+'까지 '+fmt(usedW)+'분 사용(비중 '+pace.toFixed(1)+'%)';
@@ -473,6 +480,7 @@
     var nearEnd = (cp.daysInMonth - cp.daysElapsed) <= 3;
     var defShare = nearEnd ? pace : evenShare;
     cur.value = curN.value = defShare.toFixed(1); eff.value = baseEff.toFixed(1);
+    presets = presets.filter(function(p){ return p[0] != null && isFinite(p[0]); });
     function drawPresets(){
       document.getElementById('sim-presets').innerHTML = presets.map(function(p,i){
         var on = Math.abs(num(cur.value)-p[0])<0.05;
@@ -490,7 +498,7 @@
       // 입력칸이 현재 효율(반올림 표시값)과 같으면 반올림 전 원값으로 계산
       var s = (curN.value === evenShare.toFixed(1)) ? evenShare : (curN.value === pace.toFixed(1)) ? pace : num(cur.value), e = (eff.value === baseEff.toFixed(1)) ? baseEff : (num(eff.value) || baseEff);
       var needE = need0 - gapW*e/1e4;
-      var r = req(e, s), restMin = r.curMin - usedW, restDays = (new Date(2026,curM,0).getDate()) - cp.daysElapsed;
+      var r = req(e, s), restMin = r.curMin - usedW, restDays = (new Date(d.year || 2026,curM,0).getDate()) - cp.daysElapsed;
       var restShare = restDays>0 ? restMin/(restDays*1440)*100 : 0;
       var fs = r.futShare, ok = fs <= 100;
       var lyAvg = avgM.reduce(function(a,m){return a+LY_SHARE[m];},0)/avgM.length;
@@ -891,7 +899,9 @@
           html: '<div class="kpi-name">' + label + '</div>' +
             '<div class="kpi-row"><div class="kpi-actual">' + k1(actual) + '억</div><div class="kpi-pct">' + pct.toFixed(1) + '%</div></div>' +
             '<div class="prog-track"><div class="prog-fill" style="width:' + Math.min(pct,100).toFixed(1) + '%"></div></div>' +
-            '<div class="kpi-target" style="margin-bottom:10px;">' + periodLabel + ' 계획 ' + k1(periodTarget) + '억 · 연간계획 ' + (targetVal % 1 ? k1(targetVal) : targetVal.toLocaleString()) + '억 · 연말 추정 ' + (dAbs < 10 ? yearEnd.toFixed(1) : yearEnd.toFixed(0)) + '억(' + (futureStart <= 12 ? '목표 편성비중 반영' : curM + '월 현재 속도 유지 가정') + ') · ' + diffLabel + '</div>' +
+            '<div class="kpi-target" style="margin-bottom:10px;">' + (rMonths.length
+              ? periodLabel + ' 계획 ' + k1(periodTarget) + '억 · 연간계획 ' + (targetVal % 1 ? k1(targetVal) : targetVal.toLocaleString()) + '억 · 연말 추정 ' + (dAbs < 10 ? yearEnd.toFixed(1) : yearEnd.toFixed(0)) + '억(' + (futureStart <= 12 ? '목표 편성비중 반영' : curM + '월 현재 속도 유지 가정') + ') · ' + diffLabel
+              : '연간계획 ' + (targetVal % 1 ? k1(targetVal) : targetVal.toLocaleString()) + '억 · 연말 추정은 1월 실현실적 반영 후 표시') + '</div>' +
             '<div class="need-row"><span class="need-label">월 필요 ' + label.replace(' (VAT포함)','').replace(' (V-)','') + '</span>' +
             '<span class="need-val">' + k1(needMonthly) + '억 <span style="color:#8A97B0;font-size:10px;">/ 현재 월평균 ' + k1(avgMonthly) + '억</span></span></div>',
           needMonthly: needMonthly
@@ -919,7 +929,7 @@
         return v < pgmNeedMonthly ? '#ff4d6a' : '#4d8fff'; // 필요 월평균 미달 시 빨강
       });
       var ctx = document.getElementById('monthlyChart').getContext('2d');
-      new Chart(ctx, {
+      var monthlyChartObj = new Chart(ctx, {
         type: 'bar',
         data: {
           labels: labels,
@@ -940,6 +950,22 @@
           }
         }
       });
+
+      // ---- 전년 동월 취급고 선(전년도 보관본이 있을 때만) ----
+      (function(){
+        var addPrev = function(ctxY){
+          if(!ctxY || !ctxY.prevDataPath) return;
+          fetch(ctxY.prevDataPath + 'dashboard-data.json', {cache:'no-store'}).then(function(r){return r.json();}).then(function(pd){
+            var P = pd.monthData || {};
+            var prev = months.map(function(m){ return P[m] ? parseFloat(P[m].total.sales) : null; });
+            if(!prev.some(function(v){ return v != null; })) return;
+            monthlyChartObj.data.datasets.push({ type:'line', label: ctxY.prevYear + '년 취급고', data: prev, borderColor:'#8A97B0',
+              borderDash:[4,3], borderWidth:1.5, pointRadius:2, pointBackgroundColor:'#8A97B0', fill:false, tension:0.2 });
+            monthlyChartObj.update();
+          }).catch(function(){});
+        };
+        if(window.YEAR_READY) window.YEAR_READY.then(addPrev); else document.addEventListener('yearready', function(e){ addPrev(e.detail); });
+      })();
 
       // ---- 신상품/재녹화/기존 요약 카드 ----
       var ss = d.shinSummary || {};
@@ -1070,6 +1096,7 @@
   </script>
 <div class="divider"></div><div class="footer">SK스토아 가전팀 · 구글시트 PGM 실적 기준 · VAT포함 · 월 컬럼 기준 집계</div>
 </div><!-- /main-wrap -->
+<script src="assets/year.js" data-year="2026"></script>
 </body>
 </html>
 <!-- rebuild trigger 2026-07-06 -->
