@@ -4251,6 +4251,16 @@
     "margin": "29.32억",
     "weight": "7,094분"
    }
+  },
+  "11": {
+   "label": "11월",
+   "total": {
+    "sales": "70.5억",
+    "revenue": "27.7억",
+    "grossProfit": "27.7억",
+    "margin": "23.88억",
+    "weight": "5,156분"
+   }
   }
  },
  "planMonthData": {
