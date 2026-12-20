@@ -126,3 +126,9 @@ python3 scripts/edit_week.py <pgm.csv> <직전 M/D> <이번 M/D> <월> <경과�
 python3 scripts/edit_week.py pgm.csv 12/6 12/13 12 13 31 2026-12-13
 ```
 주간 인사이트 문구는 수치 확인 후 직접 작성.
+
+## 사내 시스템 원본 → PGM 실적 시트 변환 (raw_to_pgm.py)
+'방송결과조회(PGM별)' 원본(CSV/엑셀)을 시트 형식 76칸으로 바꿈. 편집 규칙은 파일 맨 위 설명 참고.
+```
+python3 scripts/raw_to_pgm.py 원본.csv 변환.csv --check pgm.csv   # 시트에 이미 있는 기간이면 대조까지
+```
