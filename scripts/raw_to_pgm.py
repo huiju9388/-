@@ -57,7 +57,14 @@ clean = lambda h: re.sub(r'\s+', ' ', str(h)).strip()
 
 def read_raw(path):
     if path.lower().endswith(('.xlsx', '.xls')):
-        g = pd.read_excel(path, header=None, dtype=str).fillna('').values.tolist()
+        # 구글 시트/엑셀에 올리면 날짜가 날짜형, 숫자가 숫자형으로 바뀌므로 원본 CSV와 같은 글자로 되돌림
+        import datetime as _dt, math as _m
+        def _cell(v):
+            if v is None or (isinstance(v, float) and _m.isnan(v)): return ''
+            if isinstance(v, (pd.Timestamp, _dt.datetime, _dt.date)): return v.strftime('%Y/%m/%d')
+            if isinstance(v, float) and v.is_integer(): return str(int(v))
+            return str(v)
+        g = [[_cell(v) for v in r] for r in pd.read_excel(path, header=None, dtype=object).values.tolist()]
     else:
         for enc in ('utf-8-sig', 'cp949'):
             try:
